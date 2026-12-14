@@ -1,0 +1,351 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>質體組裝實驗室 Plasmid Assembly Lab</title>
+<style>
+:root{--bg:#0d1420;--card:#16202f;--card2:#1c2a3d;--ink:#e8f0f8;--mut:#93a7bc;--acc:#ffb454;--acc2:#4fd1a5;--bad:#ff6b6b;--warn:#ffd166;--line:#2a3c52}
+*{box-sizing:border-box}body{margin:0;font-family:system-ui,"Noto Sans TC",sans-serif;background:var(--bg);color:var(--ink);line-height:1.55}
+header{padding:22px 16px 6px;max-width:1080px;margin:auto}
+h1{margin:0;font-size:1.55rem}h1 .en{color:var(--acc);font-size:1rem;display:block;letter-spacing:.04em}
+.sub{color:var(--mut);margin:.4em 0 0;font-size:.92rem}
+main{max-width:1080px;margin:auto;padding:12px 16px 30px;display:grid;gap:14px}
+@media(min-width:860px){main{grid-template-columns:1fr 1fr}.wide{grid-column:1/-1}}
+.card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px}
+.card h2{margin:0 0 10px;font-size:1.05rem;color:var(--acc)}
+button{background:var(--acc);color:#231603;border:0;border-radius:9px;padding:9px 14px;font-weight:700;cursor:pointer;font-size:.92rem}
+button.ghost{background:var(--card2);color:var(--ink);border:1px solid var(--line)}
+button:active{transform:translateY(1px)}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+.frag{background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:8px 0}
+.frag b{font-size:.98rem}.tag{display:inline-block;background:#243650;color:var(--acc2);border-radius:20px;padding:0 9px;font-size:.76rem;margin-left:6px}
+.oh{font-family:ui-monospace,monospace;background:#0d1420;border:1px solid var(--line);border-radius:6px;padding:1px 7px;color:var(--acc)}
+.frag input{width:64px;background:#0d1420;color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:4px 6px;font-family:ui-monospace,monospace;text-transform:uppercase}
+.frag .meta{color:var(--mut);font-size:.82rem;margin-top:4px}
+canvas{width:100%;height:auto;display:block;background:#0a101a;border-radius:10px}
+table{width:100%;border-collapse:collapse;font-size:.88rem}td,th{padding:5px 6px;border-bottom:1px solid var(--line);text-align:left}
+th{color:var(--mut);font-weight:600}
+.ok{color:var(--acc2)}.err{color:var(--bad)}.wrn{color:var(--warn)}
+ul.msg{margin:6px 0;padding-left:1.2em;font-size:.9rem}
+.seq{font-family:ui-monospace,monospace;font-size:.72rem;word-break:break-all;background:#0a101a;border-radius:8px;padding:10px;max-height:150px;overflow:auto;color:#b9d2e8}
+.stat{display:flex;gap:16px;flex-wrap:wrap}.stat div b{display:block;font-size:1.25rem;color:var(--acc2)}.stat div span{color:var(--mut);font-size:.78rem}
+select,input[type=range]{accent-color:var(--acc)}
+select{background:var(--card2);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:7px}
+label{font-size:.88rem;color:var(--mut)}
+footer{max-width:1080px;margin:auto;padding:0 16px 34px;color:var(--mut);font-size:.82rem}
+.legend{font-size:.8rem;color:var(--mut);display:flex;flex-wrap:wrap;gap:12px;margin-top:8px}
+.dot{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:4px;vertical-align:-1px}
+</style>
+</head>
+<body>
+<header>
+<h1>🧬 質體組裝實驗室<span class="en">PLASMID ASSEMBLY LAB</span></h1>
+<p class="sub">模擬 Golden Gate（Type IIS 限制酶 + 4 nt 突出端）與 Gibson 組裝（末端同源重疊）：檢查接合相容性、搜尋正確片段順序、掃描限制酶位點（含跨越環形原點的位點），並繪製環形質體圖。序列為程式產生的示意序列，屬教學模型。</p>
+</header>
+<main>
+<section class="card">
+<h2>片段（Golden Gate）</h2>
+<div id="frags"></div>
+<div class="row">
+<button id="btnShuffle" class="ghost">🔀 打亂順序</button>
+<button id="btnSolve">🧩 自動尋找接合順序</button>
+<button id="btnReset" class="ghost">↺ 重置示範片段</button>
+</div>
+<p class="sub" style="font-size:.84rem">每個片段左端有一個 4 nt 突出端（overhang）；片段 A 的右端突出端 = 片段 B 的左端突出端時，A→B 可接合。可直接修改突出端（A/C/G/T）觀察驗證結果。</p>
+<div id="verdict"></div>
+</section>
+
+<section class="card">
+<h2>環形質體圖</h2>
+<canvas id="map" width="640" height="640"></canvas>
+<div class="legend" id="legend"></div>
+<div class="stat" id="stats" style="margin-top:12px"></div>
+</section>
+
+<section class="card">
+<h2>限制酶位點掃描（環形序列）</h2>
+<div class="row"><label>酵素</label><select id="enzyme"></select>
+<label><input type="checkbox" id="circular" checked> 環形（檢查跨原點位點）</label></div>
+<div id="sites"></div>
+<p class="sub" style="font-size:.84rem">Golden Gate 常用 BsaI / BpiI（Type IIS，切割位在辨識序列之外）；片段內部若殘留其位點會被誤切，組裝前必須「馴化」（domestication）移除。本頁掃描正、反兩股。</p>
+</section>
+
+<section class="card">
+<h2>Gibson 組裝：末端重疊檢查</h2>
+<p class="sub" style="font-size:.88rem">檢查相鄰片段「前段尾端 = 後段開頭」的同源重疊長度與估計 Tm（Wallace 法則粗估，教學示意）。重疊 ≥ 20 bp 視為合格。</p>
+<div class="row"><label>重疊長度門檻 <span id="ovVal">20</span> bp</label>
+<input type="range" id="ovThresh" min="10" max="40" value="20"></div>
+<div id="gibson"></div>
+</section>
+
+<section class="card wide">
+<h2>組裝後環形序列</h2>
+<div class="seq" id="seqOut">—</div>
+</section>
+</main>
+<footer>
+<p><b>免責聲明：</b>本網站為非營利教育用途之教學模型，所有序列皆為程式產生的示意序列，不對應任何真實質體或生物材料；接合保真度、Tm 等數值為簡化估計，不可作為實驗設計或生物安全判斷依據。實際實驗請遵循所屬機構之生物安全規範。</p>
+</footer>
+<script>
+"use strict";
+/* ---------- core DNA utilities ---------- */
+const COMP={A:"T",T:"A",C:"G",G:"C",N:"N"};
+function revComp(s){let o="";for(let i=s.length-1;i>=0;i--)o+=COMP[s[i]]||"N";return o;}
+function cleanSeq(s){return String(s||"").toUpperCase().replace(/[^ACGT]/g,"");}
+function gcContent(s){if(!s.length)return 0;let g=0;for(const c of s)if(c==="G"||c==="C")g++;return g/s.length;}
+function rotate(s,k){if(!s.length)return s;k=((k%s.length)+s.length)%s.length;return s.slice(k)+s.slice(0,k);}
+function circSlice(s,start,len){ // substring of a circular sequence, wraps around origin
+  if(!s.length)return "";let o="";const n=s.length;
+  for(let i=0;i<len;i++)o+=s[(((start+i)%n)+n)%n];return o;
+}
+function createRng(seed){let a=seed>>>0;return function(){a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296;};}
+
+/* ---------- restriction enzymes ---------- */
+const ENZYMES={
+  BsaI:{site:"GGTCTC",type:"Type IIS",note:"Golden Gate 常用"},
+  BpiI:{site:"GAAGAC",type:"Type IIS",note:"Golden Gate 常用"},
+  EcoRI:{site:"GAATTC",type:"傳統",note:"迴文位點"},
+  BamHI:{site:"GGATCC",type:"傳統",note:"迴文位點"},
+  HindIII:{site:"AAGCTT",type:"傳統",note:"迴文位點"},
+  XbaI:{site:"TCTAGA",type:"傳統",note:"迴文位點"},
+  PstI:{site:"CTGCAG",type:"傳統",note:"迴文位點"},
+  NotI:{site:"GCGGCCGC",type:"傳統",note:"8 bp 稀有切割"}
+};
+/* Find all recognition sites on both strands. In circular mode a site may
+   straddle the origin; positions are 0-based on the top strand. */
+function findSites(seq,enzymeName,circular){
+  const enz=ENZYMES[enzymeName];if(!enz)return[];
+  const s=cleanSeq(seq),site=enz.site,L=site.length,n=s.length,out=[];
+  if(n<L)return out;
+  const hay=circular?s+s.slice(0,L-1):s;
+  const rc=revComp(site);
+  const limit=circular?n:n-L+1;
+  for(let i=0;i<limit;i++){
+    const w=hay.slice(i,i+L);
+    if(w===site)out.push({pos:i,strand:"+",wraps:i+L>n});
+    else if(rc!==site&&w===rc)out.push({pos:i,strand:"-",wraps:i+L>n});
+  }
+  return out;
+}
+
+/* ---------- Golden Gate assembly ---------- */
+function isPalindromeOverhang(oh){return oh===revComp(oh);}
+function compatible(a,b){return a.right===b.left;} // a upstream of b
+/* Junction fidelity heuristic (teaching model): palindromic or repeated
+   overhangs and GC-extreme overhangs lower the estimated fidelity. */
+function junctionFidelity(oh){
+  let f=0.99;
+  if(isPalindromeOverhang(oh))f-=0.35;
+  const gc=gcContent(oh);
+  if(gc===0||gc===1)f-=0.08;else if(gc===0.25||gc===0.75)f-=0.02;
+  return Math.max(0.05,f);
+}
+function validateAssembly(frags){
+  const errors=[],warnings=[],junctions=[];
+  const n=frags.length;
+  if(n<2)errors.push("至少需要 2 個片段才能組裝成環。");
+  const seen={};
+  for(const f of frags){
+    for(const side of["left","right"]){
+      const oh=f[side];
+      if(!/^[ACGT]{4}$/.test(oh))errors.push(`片段「${f.name}」${side==="left"?"左":"右"}端突出端「${oh}」不是 4 nt 的 A/C/G/T。`);
+      else if(isPalindromeOverhang(oh))warnings.push(`片段「${f.name}」突出端 ${oh} 為迴文序列，可自我接合，保真度低。`);
+    }
+    if(seen[f.left])warnings.push(`突出端 ${f.left} 重複出現（${seen[f.left]} 與 ${f.name}），可能產生錯誤接合。`);
+    seen[f.left]=f.name;
+    for(const enz of["BsaI","BpiI"]){
+      const hits=findSites(f.left+f.seq+f.right,enz,false);
+      if(hits.length)errors.push(`片段「${f.name}」內部殘留 ${hits.length} 個 ${enz} 位點，Golden Gate 反應中會被誤切，需先馴化移除。`);
+    }
+  }
+  let fidelity=1;
+  for(let i=0;i<n;i++){
+    const a=frags[i],b=frags[(i+1)%n];
+    const ok=compatible(a,b);
+    junctions.push({from:a.name,to:b.name,overhang:a.right,ok});
+    if(!ok)errors.push(`接合失敗：${a.name} 右端 ${a.right} ≠ ${b.name} 左端 ${b.left}。`);
+    else fidelity*=junctionFidelity(a.right);
+  }
+  return{ok:errors.length===0,errors,warnings,junctions,fidelity};
+}
+/* Backtracking search for a circular ordering where every junction matches
+   (Hamiltonian cycle over the compatibility digraph). */
+function findOrder(frags){
+  const n=frags.length;if(n<2)return null;
+  const used=new Array(n).fill(false),path=[0];used[0]=true;
+  function dfs(){
+    if(path.length===n)return compatible(frags[path[n-1]],frags[0])?path.slice():null;
+    const last=frags[path[path.length-1]];
+    for(let i=0;i<n;i++){
+      if(used[i]||!compatible(last,frags[i]))continue;
+      used[i]=true;path.push(i);
+      const r=dfs();if(r)return r;
+      path.pop();used[i]=false;
+    }
+    return null;
+  }
+  const idx=dfs();
+  return idx?idx.map(i=>frags[i]):null;
+}
+/* Assembled circular sequence: each junction overhang appears once. */
+function assemble(frags){
+  let seq="";const features=[];
+  for(const f of frags){
+    const start=seq.length;
+    seq+=f.left+f.seq;
+    features.push({name:f.name,type:f.type,start,end:seq.length,overhang:f.left});
+  }
+  return{seq,length:seq.length,features,gc:gcContent(seq)};
+}
+
+/* ---------- Gibson overlap ---------- */
+function overlapLength(a,b,maxCheck){
+  const lim=Math.min(a.length,b.length,maxCheck||60);
+  for(let k=lim;k>0;k--)if(a.slice(-k)===b.slice(0,k))return k;
+  return 0;
+}
+function tmWallace(s){let at=0,gc=0;for(const c of s){if(c==="G"||c==="C")gc++;else at++;}return 2*at+4*gc;}
+function gibsonCheck(frags,threshold){
+  const out=[];
+  for(let i=0;i<frags.length;i++){
+    const a=frags[i],b=frags[(i+1)%frags.length];
+    const aSeq=a.left+a.seq+a.right,bSeq=b.left+b.seq+b.right;
+    const ov=overlapLength(aSeq,bSeq,60);
+    out.push({from:a.name,to:b.name,overlap:ov,tm:ov?tmWallace(bSeq.slice(0,ov)):0,ok:ov>=(threshold||20)});
+  }
+  return out;
+}
+
+/* ---------- demo fragments (deterministic, BsaI/BpiI-free) ---------- */
+function scrubSites(seq,rng){
+  let s=seq;
+  for(const enz of["BsaI","BpiI"]){
+    const site=ENZYMES[enz].site,rc=revComp(site);
+    for(const pat of[site,rc]){
+      let i=s.indexOf(pat);
+      while(i>=0){const arr=s.split("");arr[i+2]=arr[i+2]==="A"?"C":"A";s=arr.join("");i=s.indexOf(pat,i+1);}
+    }
+  }
+  return s;
+}
+function demoFragments(){
+  const rng=createRng(20261214);
+  const mk=(len,gcBias)=>{let s="";for(let i=0;i<len;i++){const r=rng();s+=r<gcBias/2?"G":r<gcBias?"C":r<(1+gcBias)/2?"A":"T";}return scrubSites(s,rng);};
+  return[
+    {name:"骨架 Backbone",type:"backbone",left:"AATG",right:"GCTT",seq:mk(2140,0.52),color:"#4f8fd1"},
+    {name:"啟動子 Promoter",type:"promoter",left:"GCTT",right:"CGAT",seq:mk(186,0.44),color:"#ffb454"},
+    {name:"編碼序列 CDS",type:"cds",left:"CGAT",right:"TGCC",seq:mk(948,0.56),color:"#4fd1a5"},
+    {name:"終止子 Terminator",type:"terminator",left:"TGCC",right:"AATG",seq:mk(132,0.40),color:"#c792ea"}
+  ];
+}
+
+/* ---------- UI ---------- */
+const $=id=>document.getElementById(id);
+const state={frags:demoFragments(),enzyme:"BsaI",circular:true,ovThresh:20,result:null};
+const enzSel=$("enzyme");
+for(const name of Object.keys(ENZYMES)){
+  const o=document.createElement("option");o.value=name;
+  o.textContent=`${name}（${ENZYMES[name].site}，${ENZYMES[name].type}）`;
+  enzSel.appendChild(o);
+}
+function renderFrags(){
+  $("frags").innerHTML=state.frags.map((f,i)=>`
+   <div class="frag"><b>${i+1}. ${f.name}</b><span class="tag">${f.type}</span>
+    <div class="meta">左端 <input data-i="${i}" data-side="left" value="${f.left}" maxlength="4" aria-label="左端突出端">
+    → 本體 ${f.seq.length} bp（GC ${(gcContent(f.seq)*100).toFixed(0)}%）→
+    右端 <input data-i="${i}" data-side="right" value="${f.right}" maxlength="4" aria-label="右端突出端"></div></div>`).join("");
+  document.querySelectorAll(".frag input").forEach(inp=>{
+    inp.addEventListener("change",()=>{
+      const v=cleanSeq(inp.value).slice(0,4);
+      state.frags[+inp.dataset.i][inp.dataset.side]=v;render();
+    });
+  });
+}
+function drawMap(asm,sites){
+  const cv=$("map");if(!cv||!cv.getContext)return;
+  const ctx=cv.getContext("2d");if(!ctx)return;
+  const W=cv.width,cx=W/2,cy=W/2,R=W*0.36;
+  ctx.clearRect(0,0,W,W);
+  ctx.strokeStyle="#2a3c52";ctx.lineWidth=2;
+  ctx.beginPath();ctx.arc(cx,cy,R,0,Math.PI*2);ctx.stroke();
+  const total=asm.length||1;
+  for(const f of asm.features){
+    const frag=state.frags.find(x=>x.name===f.name);
+    const a0=-Math.PI/2+f.start/total*Math.PI*2,a1=-Math.PI/2+f.end/total*Math.PI*2;
+    ctx.strokeStyle=frag?frag.color:"#888";ctx.lineWidth=26;
+    ctx.beginPath();ctx.arc(cx,cy,R,a0+0.012,Math.max(a0+0.02,a1-0.012));ctx.stroke();
+    const mid=(a0+a1)/2,lx=cx+Math.cos(mid)*(R+52),ly=cy+Math.sin(mid)*(R+52);
+    ctx.fillStyle="#e8f0f8";ctx.font="600 17px system-ui";ctx.textAlign="center";
+    ctx.fillText(f.name.split(" ")[0],lx,ly);
+    ctx.fillStyle="#93a7bc";ctx.font="14px system-ui";
+    ctx.fillText((f.end-f.start)+" bp",lx,ly+19);
+    // junction overhang label
+    const jx=cx+Math.cos(a0)*(R-44),jy=cy+Math.sin(a0)*(R-44);
+    ctx.fillStyle="#ffb454";ctx.font="700 14px ui-monospace,monospace";
+    ctx.fillText(f.overhang,jx,jy);
+  }
+  ctx.strokeStyle="#ff6b6b";ctx.lineWidth=3;
+  for(const s of sites){
+    const a=-Math.PI/2+s.pos/total*Math.PI*2;
+    ctx.beginPath();
+    ctx.moveTo(cx+Math.cos(a)*(R-20),cy+Math.sin(a)*(R-20));
+    ctx.lineTo(cx+Math.cos(a)*(R+20),cy+Math.sin(a)*(R+20));
+    ctx.stroke();
+  }
+  ctx.fillStyle="#e8f0f8";ctx.font="700 24px system-ui";ctx.textAlign="center";
+  ctx.fillText(total.toLocaleString()+" bp",cx,cy-4);
+  ctx.fillStyle="#93a7bc";ctx.font="15px system-ui";
+  ctx.fillText("示意質體 pDEMO",cx,cy+22);
+}
+function render(){
+  renderFrags();
+  const v=validateAssembly(state.frags);
+  const asm=assemble(state.frags);
+  state.result={validation:v,assembly:asm};
+  $("verdict").innerHTML=
+    `<p class="${v.ok?"ok":"err"}" style="font-weight:700">${v.ok?"✅ 組裝可行：所有接合相容，預估整體保真度 "+(v.fidelity*100).toFixed(1)+"%（教學估計）":"❌ 組裝不可行，請修正下列問題"}</p>`+
+    (v.errors.length?`<ul class="msg">${v.errors.map(e=>`<li class="err">${e}</li>`).join("")}</ul>`:"")+
+    (v.warnings.length?`<ul class="msg">${v.warnings.map(e=>`<li class="wrn">⚠️ ${e}</li>`).join("")}</ul>`:"")+
+    `<table><tr><th>接合</th><th>突出端</th><th>狀態</th></tr>${v.junctions.map(j=>`<tr><td>${j.from} → ${j.to}</td><td><span class="oh">${j.overhang}</span></td><td class="${j.ok?"ok":"err"}">${j.ok?"相容":"不相容"}</td></tr>`).join("")}</table>`;
+  const sites=findSites(asm.seq,state.enzyme,state.circular);
+  drawMap(asm,sites);
+  $("legend").innerHTML=state.frags.map(f=>`<span><span class="dot" style="background:${f.color}"></span>${f.name}</span>`).join("")+
+    `<span><span class="dot" style="background:#ff6b6b"></span>${state.enzyme} 位點</span>`;
+  $("stats").innerHTML=`
+    <div><b>${asm.length.toLocaleString()}</b><span>總長度 (bp)</span></div>
+    <div><b>${(asm.gc*100).toFixed(1)}%</b><span>GC 含量</span></div>
+    <div><b>${state.frags.length}</b><span>片段數</span></div>
+    <div><b>${sites.length}</b><span>${state.enzyme} 位點</span></div>`;
+  $("sites").innerHTML=sites.length?
+    `<table><tr><th>位置 (bp)</th><th>股</th><th>備註</th></tr>${sites.map(s=>`<tr><td>${s.pos+1}</td><td>${s.strand}</td><td>${s.wraps?"跨越環形原點":""}</td></tr>`).join("")}</table>`:
+    `<p class="ok">環形序列中無 ${state.enzyme}（${ENZYMES[state.enzyme].site}）位點${state.enzyme==="BsaI"||state.enzyme==="BpiI"?"——已馴化，適合 Golden Gate":""}。</p>`;
+  const gib=gibsonCheck(state.frags,state.ovThresh);
+  $("gibson").innerHTML=`<table><tr><th>接合</th><th>重疊</th><th>估計 Tm</th><th>判定（≥${state.ovThresh} bp）</th></tr>${
+    gib.map(g=>`<tr><td>${g.from} → ${g.to}</td><td>${g.overlap} bp</td><td>${g.overlap?g.tm+" °C":"—"}</td><td class="${g.ok?"ok":"err"}">${g.ok?"合格":"不足"}</td></tr>`).join("")}</table>
+    <p class="sub" style="font-size:.84rem">示範片段以 Golden Gate 突出端設計，未預留 Gibson 同源臂，故重疊通常不足——這正是兩種方法引子設計的差異。</p>`;
+  $("seqOut").textContent=asm.seq;
+}
+$("btnShuffle").addEventListener("click",()=>{
+  const rng=createRng((Math.random()*1e9)|0);
+  for(let i=state.frags.length-1;i>0;i--){const j=(rng()*(i+1))|0;[state.frags[i],state.frags[j]]=[state.frags[j],state.frags[i]];}
+  render();
+});
+$("btnSolve").addEventListener("click",()=>{
+  const order=findOrder(state.frags);
+  if(order)state.frags=order;
+  render();
+  if(!order)$("verdict").insertAdjacentHTML("afterbegin",'<p class="err" style="font-weight:700">找不到能閉合成環的順序：突出端組合本身不相容。</p>');
+});
+$("btnReset").addEventListener("click",()=>{state.frags=demoFragments();render();});
+enzSel.addEventListener("change",()=>{state.enzyme=enzSel.value;render();});
+$("circular").addEventListener("change",e=>{state.circular=e.target.checked;render();});
+$("ovThresh").addEventListener("input",e=>{state.ovThresh=+e.target.value;$("ovVal").textContent=state.ovThresh;render();});
+render();
+
+window.__app={ENZYMES,revComp,cleanSeq,gcContent,rotate,circSlice,createRng,findSites,
+  isPalindromeOverhang,compatible,junctionFidelity,validateAssembly,findOrder,assemble,
+  overlapLength,tmWallace,gibsonCheck,demoFragments,state};
+</script>
+</body>
+</html>
